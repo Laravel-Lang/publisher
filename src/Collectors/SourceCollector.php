@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace LaravelLang\Publisher\Collectors;
 
 use Illuminate\Support\Arr;
+use LaravelLang\Exceptions\InvalidTranslationPathException;
 use LaravelLang\Filesystem\Filesystem;
 use LaravelLang\Publisher\Data\FileData;
+use LaravelLang\Publisher\TranslationPath;
+
+use function is_file;
+use function realpath;
 
 /** @phpstan-type TranslationSource array{directory: string, items: array<array-key, mixed>} */
 class SourceCollector
@@ -44,7 +49,12 @@ class SourceCollector
     /** @return array<array-key, mixed> */
     protected function load(string $directory, string $filename): array
     {
-        $path = $directory . '/source/' . $filename;
+        $package = realpath($directory) ?: $directory;
+        $path    = TranslationPath::within($package . '/source', $filename);
+
+        if (! is_file($path)) {
+            throw InvalidTranslationPathException::missingSource($path);
+        }
 
         if ($this->filesystem->isJson($path)) {
             return $this->filesystem->fromJson($path);

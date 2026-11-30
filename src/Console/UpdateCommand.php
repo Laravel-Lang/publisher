@@ -7,6 +7,7 @@ namespace LaravelLang\Publisher\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidTranslationKeyException;
 use LaravelLang\Exceptions\InvalidTranslationSkipPatternException;
 use LaravelLang\Filesystem\Filesystem;
@@ -15,7 +16,10 @@ use LaravelLang\Publisher\Collectors\PluginCollector;
 use LaravelLang\Publisher\Collectors\SourceCollector;
 use LaravelLang\Publisher\Contracts\Decorator;
 use LaravelLang\Publisher\Loaders\TranslationLoader;
+use LaravelLang\Publisher\TranslationDirectoryLock;
+use LaravelLang\Publisher\TranslationPublication;
 use Stringable;
+use Throwable;
 
 use function array_replace;
 use function basename;
@@ -38,13 +42,35 @@ final class UpdateCommand extends Command
         SourceCollector $sourceCollector,
         TranslationLoader $translationLoader,
         Decorator $decorator,
+        TranslationPublication $publication,
+        TranslationDirectoryLock $lock,
     ): int {
         $plugins = task('Find plugins', $pluginCollector->find(...));
         $source  = task('Collecting source', fn (): array => $sourceCollector->all($plugins));
 
-        task('Updating locales', fn () => $this->updateLocales($filesystem, $translationLoader, $decorator, $source));
+        if ($source === []) {
+            return self::SUCCESS;
+        }
 
-        return self::SUCCESS;
+        try {
+            return $lock->run(function () use ($filesystem, $translationLoader, $decorator, $publication, $source): int {
+                try {
+                    task('Updating locales', fn () => $this->updateLocales($filesystem, $translationLoader, $decorator, $publication, $source));
+                } catch (Throwable $exception) {
+                    $publication->rollback($exception);
+
+                    throw $exception;
+                }
+
+                $publication->commit();
+
+                return self::SUCCESS;
+            });
+        } catch (FileWriteException $exception) {
+            $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
     }
 
     /** @param  array<string, list<TranslationSource>>  $source */
@@ -52,37 +78,46 @@ final class UpdateCommand extends Command
         Filesystem $filesystem,
         TranslationLoader $loader,
         Decorator $decorator,
+        TranslationPublication $publication,
         array $source,
     ): void {
         foreach (Locales::installed(false) as $locale) {
             $library = $loader->get($filesystem->libraryPath(), $locale);
 
             foreach ($source as $filename => $translatable) {
+                $target = str_replace('{locale}', $locale, $filename);
+
+                if ($this->needSkip(lang_path($target))) {
+                    continue;
+                }
+
                 foreach ($translatable as $data) {
-                    $path = $this->targetPath($filename, $locale);
-
-                    if ($this->needSkip($path)) {
-                        continue;
-                    }
-
                     $package = $loader->get($data['directory'], $locale);
 
                     $filled = $this->fill($decorator, $locale, $library, $package, $data['items']);
 
-                    if (basename($filename) === 'validation.php') {
-                        $filled = array_replace(
-                            $this->withoutDefaultValidationMessage($filesystem->fromPhp($path)),
-                            $this->withoutDefaultValidationMessage($filled),
-                        );
-                        $trailingKeys = $filename === '{locale}/validation.php' ? ['custom', 'attributes'] : [];
-
-                        $filesystem->storePhpArrayWithTrailingKeys($path, $filled, $trailingKeys);
-                    } else {
-                        $filesystem->storeArray($path, $filled, true);
-                    }
+                    $publication->write($target, fn (string $path) => $this->store($filesystem, $filename, $path, $filled));
                 }
             }
         }
+    }
+
+    /** @param array<array-key, mixed> $filled */
+    protected function store(Filesystem $filesystem, string $filename, string $path, array $filled): void
+    {
+        if (basename($filename) !== 'validation.php') {
+            $filesystem->storeArray($path, $filled, true);
+
+            return;
+        }
+
+        $filled = array_replace(
+            $this->withoutDefaultValidationMessage($filesystem->fromPhp($path)),
+            $this->withoutDefaultValidationMessage($filled),
+        );
+        $trailingKeys = $filename === '{locale}/validation.php' ? ['custom', 'attributes'] : [];
+
+        $filesystem->storePhpArrayWithTrailingKeys($path, $filled, $trailingKeys);
     }
 
     /**
@@ -141,11 +176,6 @@ final class UpdateCommand extends Command
         }
 
         return $items;
-    }
-
-    protected function targetPath(string $filename, string $locale): string
-    {
-        return lang_path(str_replace('{locale}', $locale, $filename));
     }
 
     protected function needSkip(string $path): bool

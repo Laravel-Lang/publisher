@@ -7,10 +7,12 @@ namespace LaravelLang\Publisher\Loaders;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Str;
 use LaravelLang\Filesystem\Filesystem;
+use LaravelLang\Publisher\TranslationPath;
 
 use function array_replace;
 use function array_unshift;
 use function in_array;
+use function realpath;
 use function str_replace;
 
 class TranslationLoader
@@ -31,15 +33,16 @@ class TranslationLoader
     public function get(string $directory, string $locale): array
     {
         $result = [];
+        $root   = realpath($directory) ?: $directory;
 
         foreach ($this->styles() as $style) {
-            $path = $this->path($directory, $locale, $style);
+            $relative = $this->path($locale, $style);
 
-            if ($this->needSkip($path)) {
+            if ($this->needSkip("$directory/$relative")) {
                 continue;
             }
 
-            $result[] = $this->filesystem->fromJson($path);
+            $result[] = $this->filesystem->fromJson(TranslationPath::within($root, $relative));
         }
 
         return array_replace([], ...$result);
@@ -55,9 +58,9 @@ class TranslationLoader
         return $this->styles;
     }
 
-    protected function path(string $directory, string $locale, string $style): string
+    protected function path(string $locale, string $style): string
     {
-        return $directory . '/locales/' . $locale . '/' . $style . '.json';
+        return 'locales/' . $locale . '/' . $style . '.json';
     }
 
     protected function needSkip(string $path): bool

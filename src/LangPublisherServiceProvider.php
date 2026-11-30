@@ -18,6 +18,8 @@ class LangPublisherServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(TranslationDirectoryLock::class);
+
         $this->app->bind(
             Decorator::class,
             fn (): Decorator => config()->boolean('localization_punctuation.enabled', false)

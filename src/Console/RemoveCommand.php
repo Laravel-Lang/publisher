@@ -8,27 +8,25 @@ use FilesystemIterator;
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
 use Laravel\Prompts\Concerns\Colors;
+use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidLocalesArgumentException;
+use LaravelLang\Exceptions\InvalidTranslationPathException;
 use LaravelLang\Exceptions\PathSearchException;
 use LaravelLang\LocaleList\Locale;
 use LaravelLang\Locales\Facades\Locales;
+use LaravelLang\Publisher\TranslationDirectoryLock;
+use LaravelLang\Publisher\TranslationPath;
 use UnexpectedValueException;
 
 use function app;
-use function basename;
 use function clearstatcache;
-use function dirname;
 use function is_array;
-use function is_link;
+use function is_dir;
 use function is_string;
 use function lang_path;
 use function Laravel\Prompts\confirm;
 use function lstat;
-use function realpath;
 use function rmdir;
-use function rtrim;
-use function str_replace;
-use function strcasecmp;
 
 final class RemoveCommand extends Command
 {
@@ -38,17 +36,28 @@ final class RemoveCommand extends Command
 
     protected $description = 'Deleting localizations';
 
-    public function __invoke(Filesystem $filesystem): int
+    public function __invoke(Filesystem $filesystem, TranslationDirectoryLock $lock): int
     {
         if (! $locales = $this->locales()) {
             return self::SUCCESS;
         }
 
-        return $this->perform($filesystem, $locales);
+        try {
+            TranslationPath::validateRoot(lang_path());
+
+            return is_dir(lang_path())
+                ? $lock->run(fn (): int => $this->perform($filesystem, $locales))
+                : $this->perform($filesystem, $locales, hasRoot: false);
+        } catch (FileWriteException|InvalidTranslationPathException $exception) {
+            $this->components->twoColumnDetail(lang_path(), $this->red('FAILED'));
+            $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
     }
 
     /** @param array<array-key, mixed> $locales */
-    protected function perform(Filesystem $filesystem, array $locales): int
+    protected function perform(Filesystem $filesystem, array $locales, bool $hasRoot = true): int
     {
         $protected = Locales::protects(false)->merge([
             app()->getLocale(),
@@ -75,13 +84,13 @@ final class RemoveCommand extends Command
                 continue;
             }
 
-            if (! Locales::isInstalled($locale)) {
+            $remaining = $hasRoot ? $this->remove($filesystem, $code) : null;
+
+            if ($remaining === null) {
                 $this->components->twoColumnDetail($locale, $this->gray('SKIP'));
 
                 continue;
             }
-
-            $remaining = $this->remove($filesystem, $code);
 
             if ($remaining !== []) {
                 $this->components->twoColumnDetail($locale, $this->red('FAILED'));
@@ -101,43 +110,76 @@ final class RemoveCommand extends Command
         return $result;
     }
 
-    /** @return list<string> */
-    protected function remove(Filesystem $filesystem, string $code): array
+    /** @return list<string>|null */
+    protected function remove(Filesystem $filesystem, string $code): ?array
     {
-        $vendor = $filesystem->glob(lang_path('vendor/*'), GLOB_ONLYDIR);
+        $application = lang_path();
+        $vendor      = lang_path('vendor');
+        $remaining   = [];
 
-        if ($vendor === false) {
-            throw PathSearchException::forVendorTranslations();
+        try {
+            TranslationPath::validateRoot($application);
+        } catch (InvalidTranslationPathException) {
+            return [$application];
         }
 
-        $remaining = [];
+        try {
+            TranslationPath::validateRoot($vendor);
 
-        foreach ([lang_path(), ...$vendor] as $root) {
-            $directory = "$root/$code";
-            $json      = "$root/$code.json";
+            $namespaces = $filesystem->glob(lang_path('vendor/*'), GLOB_ONLYDIR);
 
-            $this->removeDirectoryEntry($filesystem, $directory, removeFile: false);
-            $filesystem->delete($json);
+            if ($namespaces === false) {
+                throw PathSearchException::forVendorTranslations();
+            }
+        } catch (InvalidTranslationPathException) {
+            $namespaces  = [];
+            $remaining[] = $vendor;
+        }
 
-            foreach ([$directory, $json] as $path) {
-                clearstatcache(true, $path);
+        $found = false;
 
-                if (@lstat($path) !== false) {
+        foreach ([$application, ...$namespaces] as $root) {
+            try {
+                TranslationPath::validateRoot($application);
+
+                if ($root !== $application) {
+                    TranslationPath::validateRoot($vendor);
+                    TranslationPath::validateRoot($root);
+                }
+            } catch (InvalidTranslationPathException) {
+                $remaining[] = $root;
+
+                continue;
+            }
+
+            foreach (["$root/$code", "$root/$code.json"] as $path) {
+                if (! $this->entryExists($path)) {
+                    continue;
+                }
+
+                $found = true;
+
+                if ($path === "$root/$code") {
+                    $this->removeDirectoryEntry($filesystem, $path, removeFile: false);
+                } elseif (TranslationPath::isLink($path)) {
+                    $this->removeLink($filesystem, $path);
+                } else {
+                    $filesystem->delete($path);
+                }
+
+                if ($this->entryExists($path)) {
                     $remaining[] = $path;
                 }
             }
         }
 
-        return $remaining;
+        return $found || $remaining !== [] ? $remaining : null;
     }
 
     protected function removeDirectoryEntry(Filesystem $filesystem, string $path, bool $removeFile): void
     {
-        if ($this->isDirectoryLink($path)) {
-            if (! $filesystem->delete($path)) {
-                // Windows removes directory symlinks and junctions with rmdir().
-                @rmdir($path);
-            }
+        if (TranslationPath::isLink($path)) {
+            $this->removeLink($filesystem, $path);
 
             return;
         }
@@ -164,23 +206,19 @@ final class RemoveCommand extends Command
         @rmdir($path);
     }
 
-    protected function isDirectoryLink(string $path): bool
+    protected function removeLink(Filesystem $filesystem, string $path): void
     {
-        if (is_link($path)) {
-            return true;
+        if (! $filesystem->delete($path) && TranslationPath::isLink($path)) {
+            // Windows removes directory symlinks and junctions with rmdir().
+            @rmdir($path);
         }
+    }
 
-        // PHP can resolve an NTFS junction even when is_link() returns false.
-        $parent = realpath(dirname($path));
-        $target = realpath($path);
+    protected function entryExists(string $path): bool
+    {
+        clearstatcache(true, $path);
 
-        if ($parent === false || $target === false) {
-            return false;
-        }
-
-        $original = rtrim($parent, '/\\') . '/' . basename($path);
-
-        return strcasecmp(str_replace('\\', '/', $target), str_replace('\\', '/', $original)) !== 0;
+        return @lstat($path) !== false;
     }
 
     /** @return array<array-key, mixed> */

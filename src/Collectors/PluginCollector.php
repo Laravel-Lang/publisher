@@ -11,11 +11,12 @@ use LaravelLang\Exceptions\InvalidTranslationPluginException;
 use LaravelLang\Filesystem\Composer;
 use LaravelLang\Filesystem\Filesystem;
 use LaravelLang\Publisher\Data\FileData;
+use LaravelLang\Publisher\TranslationPath;
 
-use function array_map;
+use function basename;
 use function dirname;
+use function realpath;
 
-/** @phpstan-type PluginFile array{source: string, ...<array-key, mixed>} */
 class PluginCollector
 {
     /** @param array<string> $skip */
@@ -34,36 +35,45 @@ class PluginCollector
         foreach ($this->settings() as $setting) {
             $directory = dirname($setting);
 
-            $items = $this->filesystem->fromJson($setting, 'plugins');
+            $path  = TranslationPath::within(realpath($directory) ?: $directory, basename($setting));
+            $items = $this->filesystem->fromJson($path, 'plugins');
 
             $items = $this->filter($items);
             $items = $this->collapse($items);
-            $items = $this->skip($directory, $items);
 
-            $plugins[$directory] = $this->map($items);
+            $plugins[$directory] = $this->map($directory, $items);
         }
 
         return $plugins;
     }
 
     /**
-     * @param  array<PluginFile>  $files
+     * @param  array<array-key, mixed>  $files
      * @return array<FileData>
      */
-    protected function map(array $files): array
+    protected function map(string $directory, array $files): array
     {
-        return array_map(
-            static function (array $file): FileData {
-                $target = $file['target'] ?? null;
+        $included = [];
 
-                if (! is_string($target)) {
-                    throw InvalidTranslationPluginException::invalidTargetPath();
-                }
+        foreach ($files as $key => $file) {
+            if (! is_array($file) || ! is_string($file['source'] ?? null)) {
+                throw InvalidTranslationPluginException::invalidSourcePath();
+            }
 
-                return new FileData(source: $file['source'], target: $target);
-            },
-            $files
-        );
+            $target = $file['target'] ?? null;
+
+            if (! is_string($target)) {
+                throw InvalidTranslationPluginException::invalidTargetPath();
+            }
+
+            $data = new FileData(source: $file['source'], target: $target);
+
+            if (! $this->needSkip($directory . '/source/' . $data->source)) {
+                $included[$key] = $data;
+            }
+        }
+
+        return $included;
     }
 
     /**
@@ -113,27 +123,6 @@ class PluginCollector
         }
 
         return $items;
-    }
-
-    /**
-     * @param  array<array-key, mixed>  $files
-     * @return array<PluginFile>
-     */
-    protected function skip(string $directory, array $files): array
-    {
-        $included = [];
-
-        foreach ($files as $key => $file) {
-            if (! is_array($file) || ! is_string($file['source'] ?? null)) {
-                throw InvalidTranslationPluginException::invalidSourcePath();
-            }
-
-            if (! $this->needSkip($directory . '/source/' . $file['source'])) {
-                $included[$key] = $file;
-            }
-        }
-
-        return $included;
     }
 
     /**
