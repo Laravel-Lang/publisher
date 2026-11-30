@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace LaravelLang\Publisher\Console;
 
 use Illuminate\Console\Command;
-use Illuminate\Filesystem\Filesystem;
+use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidLocalesArgumentException;
 use LaravelLang\Exceptions\UnknownLocaleException;
 use LaravelLang\LocaleList\Locale;
 use LaravelLang\Locales\Facades\Locales;
+use LaravelLang\Publisher\TranslationDirectoryLock;
+use LaravelLang\Publisher\TranslationPublication;
+use Throwable;
 
 use function is_array;
 use function is_string;
-use function lang_path;
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\task;
 
@@ -23,7 +25,7 @@ final class AddCommand extends Command
 
     protected $description = 'Install new localizations';
 
-    public function __invoke(Filesystem $filesystem): int
+    public function __invoke(TranslationPublication $publication, TranslationDirectoryLock $lock): int
     {
         if (! $locales = $this->locales()) {
             return self::SUCCESS;
@@ -31,25 +33,36 @@ final class AddCommand extends Command
 
         $locales = $this->normalize($locales);
 
-        task('Adding localization', fn () => $this->create($filesystem, $locales));
-        task('Updating localizations', fn () => $this->update());
+        try {
+            return $lock->run(fn (): int => $this->add($publication, $locales));
+        } catch (FileWriteException $exception) {
+            $this->components->error($exception->getMessage());
 
-        return self::SUCCESS;
-    }
-
-    /** @param array<string> $locales */
-    protected function create(Filesystem $filesystem, array $locales): void
-    {
-        foreach ($locales as $locale) {
-            $filesystem->ensureDirectoryExists(
-                lang_path($locale)
-            );
+            return self::FAILURE;
         }
     }
 
-    protected function update(): void
+    /** @param list<string> $locales */
+    protected function add(TranslationPublication $publication, array $locales): int
     {
-        $this->callSilent(UpdateCommand::class);
+        try {
+            task('Adding localization', static function () use ($publication, $locales): void {
+                foreach ($locales as $locale) {
+                    $publication->createLocale($locale);
+                }
+            });
+            $result = task('Updating localizations', fn (): int => $this->call(UpdateCommand::class));
+        } catch (Throwable $exception) {
+            $publication->rollback($exception);
+
+            throw $exception;
+        }
+
+        if ($result !== self::SUCCESS) {
+            $publication->rollback();
+        }
+
+        return $result;
     }
 
     /** @return array<array-key, mixed> */
