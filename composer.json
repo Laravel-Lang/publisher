@@ -41,7 +41,7 @@
         "laravel/prompts": ">=0.3.27",
         "league/commonmark": "^2.10.7"
     },
-    "minimum-stability": "stable",
+    "minimum-stability": "dev",
     "prefer-stable": true,
     "autoload": {
         "psr-4": {
@@ -62,7 +62,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "20.0.x-dev"
+            "dev-main": "20.999"
         },
         "laravel": {
             "providers": [
