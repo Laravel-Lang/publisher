@@ -15,7 +15,10 @@ use LaravelLang\Publisher\TranslationPath;
 
 use function basename;
 use function dirname;
+use function file_exists;
+use function is_link;
 use function realpath;
+use function sort;
 
 class PluginCollector
 {
@@ -137,9 +140,19 @@ class PluginCollector
     /** @return array<string> */
     protected function settings(): array
     {
-        return $this->filesystem->glob(
-            $this->filesystem->vendorPath('*/*/laravel_lang.json')
-        );
+        $settings = [];
+
+        foreach ($this->composer->installedPaths() as $directory) {
+            $path = $directory . '/laravel_lang.json';
+
+            if (file_exists($path) || is_link($path)) {
+                $settings[] = $path;
+            }
+        }
+
+        sort($settings, SORT_STRING);
+
+        return $settings;
     }
 
     protected function needSkip(string $path): bool

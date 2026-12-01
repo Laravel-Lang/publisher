@@ -81,8 +81,10 @@ final class UpdateCommand extends Command
         TranslationPublication $publication,
         array $source,
     ): void {
+        $libraryPath = $filesystem->libraryPath();
+
         foreach (Locales::installed(false) as $locale) {
-            $library = $loader->get($filesystem->libraryPath(), $locale);
+            $library = $libraryPath === null ? [] : $loader->get($libraryPath, $locale);
 
             foreach ($source as $filename => $translatable) {
                 $target = str_replace('{locale}', $locale, $filename);
