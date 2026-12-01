@@ -41,7 +41,7 @@
         "laravel/prompts": ">=0.3.27",
         "league/commonmark": "^2.10.7"
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true,
     "autoload": {
         "psr-4": {
@@ -49,21 +49,10 @@
         }
     },
     "config": {
-        "policy": {
-            "cooldown": {
-                "period": "3 days",
-                "ignore": {
-                    "laravel-lang/*": "We trust the code in our own packages"
-                }
-            }
-        },
         "preferred-install": "dist",
         "sort-packages": true
     },
     "extra": {
-        "branch-alias": {
-            "dev-main": "20.999"
-        },
         "laravel": {
             "providers": [
                 "LaravelLang\\Publisher\\LangPublisherServiceProvider"
