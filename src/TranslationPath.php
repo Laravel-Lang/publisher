@@ -5,22 +5,16 @@ declare(strict_types=1);
 namespace LaravelLang\Publisher;
 
 use LaravelLang\Exceptions\InvalidTranslationPathException;
+use LaravelLang\Filesystem\Filesystem;
 
-use function basename;
-use function clearstatcache;
-use function dirname;
 use function explode;
 use function in_array;
 use function is_dir;
-use function is_link;
 use function lstat;
 use function pathinfo;
 use function preg_match;
-use function realpath;
 use function rtrim;
 use function str_contains;
-use function str_replace;
-use function strcasecmp;
 use function strtolower;
 
 /** @internal */
@@ -73,24 +67,7 @@ class TranslationPath
 
     public static function isLink(string $path): bool
     {
-        clearstatcache(true, $path);
-
-        if (is_link($path)) {
-            return true;
-        }
-
-        // NTFS junctions can resolve to a different path even when is_link() is false.
-        $parent = realpath(dirname($path));
-        $target = realpath($path);
-
-        if ($parent === false || $target === false) {
-            return false;
-        }
-
-        $expected = rtrim(str_replace('\\', '/', $parent), '/') . '/' . basename($path);
-        $actual   = str_replace('\\', '/', $target);
-
-        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($actual, $expected) !== 0 : $actual !== $expected;
+        return Filesystem::isLink($path);
     }
 
     protected static function validateRelative(string $path): void
