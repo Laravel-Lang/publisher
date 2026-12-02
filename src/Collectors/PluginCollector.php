@@ -16,9 +16,11 @@ use LaravelLang\Publisher\TranslationPath;
 use function basename;
 use function dirname;
 use function file_exists;
+use function is_file;
 use function is_link;
 use function realpath;
 use function sort;
+use function str_replace;
 
 class PluginCollector
 {
@@ -37,8 +39,12 @@ class PluginCollector
 
         foreach ($this->settings() as $setting) {
             $directory = dirname($setting);
+            $path      = TranslationPath::within(realpath($directory) ?: $directory, basename($setting));
 
-            $path  = TranslationPath::within(realpath($directory) ?: $directory, basename($setting));
+            if (! is_file($path)) {
+                continue;
+            }
+
             $items = $this->filesystem->fromJson($path, 'plugins');
 
             $items = $this->filter($items);
