@@ -22,9 +22,11 @@ use Stringable;
 use Throwable;
 
 use function array_replace;
+use function array_replace_recursive;
 use function basename;
 use function config;
 use function is_array;
+use function ksort;
 use function lang_path;
 use function Laravel\Prompts\task;
 use function str_replace;
@@ -113,7 +115,7 @@ final class UpdateCommand extends Command
             return;
         }
 
-        $filled = array_replace(
+        $filled = array_replace_recursive(
             $this->withoutDefaultValidationMessage($filesystem->fromPhp($path)),
             $this->withoutDefaultValidationMessage($filled),
         );
@@ -135,7 +137,9 @@ final class UpdateCommand extends Command
             unset($items[$key]);
         }
 
-        return $items;
+        ksort($items);
+
+        return Arr::undot($items);
     }
 
     /**
