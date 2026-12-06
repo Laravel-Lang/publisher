@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace LaravelLang\Publisher\Console;
 
 use Illuminate\Console\Command;
+use LaravelLang\Exceptions\DirectoryOperationException;
 use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidLocalesArgumentException;
 use LaravelLang\Exceptions\UnknownLocaleException;
 use LaravelLang\LocaleList\Locale;
 use LaravelLang\Locales\Facades\Locales;
-use LaravelLang\Publisher\TranslationDirectoryLock;
+use LaravelLang\Publisher\PublicationLock;
 use LaravelLang\Publisher\TranslationPublication;
 use Throwable;
 
@@ -25,7 +26,7 @@ final class AddCommand extends Command
 
     protected $description = 'Install new localizations';
 
-    public function __invoke(TranslationPublication $publication, TranslationDirectoryLock $lock): int
+    public function __invoke(TranslationPublication $publication, PublicationLock $lock): int
     {
         if (! $locales = $this->locales()) {
             return self::SUCCESS;
@@ -35,7 +36,7 @@ final class AddCommand extends Command
 
         try {
             return $lock->run(fn (): int => $this->add($publication, $locales));
-        } catch (FileWriteException $exception) {
+        } catch (DirectoryOperationException|FileWriteException $exception) {
             $this->components->error($exception->getMessage());
 
             return self::FAILURE;
