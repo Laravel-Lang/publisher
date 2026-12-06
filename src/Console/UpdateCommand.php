@@ -7,6 +7,7 @@ namespace LaravelLang\Publisher\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use LaravelLang\Exceptions\DirectoryOperationException;
 use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidTranslationKeyException;
 use LaravelLang\Exceptions\InvalidTranslationSkipPatternException;
@@ -16,7 +17,7 @@ use LaravelLang\Publisher\Collectors\PluginCollector;
 use LaravelLang\Publisher\Collectors\SourceCollector;
 use LaravelLang\Publisher\Contracts\Decorator;
 use LaravelLang\Publisher\Loaders\TranslationLoader;
-use LaravelLang\Publisher\TranslationDirectoryLock;
+use LaravelLang\Publisher\PublicationLock;
 use LaravelLang\Publisher\TranslationPublication;
 use Stringable;
 use Throwable;
@@ -45,7 +46,7 @@ final class UpdateCommand extends Command
         TranslationLoader $translationLoader,
         Decorator $decorator,
         TranslationPublication $publication,
-        TranslationDirectoryLock $lock,
+        PublicationLock $lock,
     ): int {
         $plugins = task('Find plugins', $pluginCollector->find(...));
         $source  = task('Collecting source', fn (): array => $sourceCollector->all($plugins));
@@ -68,7 +69,7 @@ final class UpdateCommand extends Command
 
                 return self::SUCCESS;
             });
-        } catch (FileWriteException $exception) {
+        } catch (DirectoryOperationException|FileWriteException $exception) {
             $this->components->error($exception->getMessage());
 
             return self::FAILURE;

@@ -6,6 +6,7 @@ namespace LaravelLang\Publisher;
 
 use Closure;
 use Illuminate\Filesystem\Filesystem;
+use LaravelLang\Exceptions\DirectoryOperationException;
 use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidTranslationPathException;
 use LaravelLang\Exceptions\TranslationRollbackException;
@@ -137,7 +138,7 @@ class TranslationPublication
         $parent = dirname($path);
 
         if ($parent === $path || @lstat($path) !== false) {
-            throw FileWriteException::forDirectory($path);
+            throw DirectoryOperationException::forCreation($path);
         }
 
         $this->ensureDirectory($parent);
@@ -145,7 +146,7 @@ class TranslationPublication
         if ($this->filesystem->makeDirectory($path, 0o755, false, true)) {
             $this->directories[$path] = realpath($path) ?: $path;
         } elseif (! is_dir($path)) {
-            throw FileWriteException::forDirectory($path);
+            throw DirectoryOperationException::forCreation($path);
         }
     }
 
