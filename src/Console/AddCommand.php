@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use LaravelLang\Exceptions\DirectoryOperationException;
 use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidLocalesArgumentException;
+use LaravelLang\Exceptions\SourcePathException;
 use LaravelLang\Exceptions\UnknownLocaleException;
 use LaravelLang\LocaleList\Locale;
 use LaravelLang\Locales\Facades\Locales;
@@ -36,7 +37,7 @@ final class AddCommand extends Command
 
         try {
             return $lock->run(fn (): int => $this->add($publication, $locales));
-        } catch (DirectoryOperationException|FileWriteException $exception) {
+        } catch (DirectoryOperationException|FileWriteException|SourcePathException $exception) {
             $this->components->error($exception->getMessage());
 
             return self::FAILURE;
@@ -48,6 +49,10 @@ final class AddCommand extends Command
     {
         try {
             task('Adding localization', static function () use ($publication, $locales): void {
+                foreach ($locales as $locale) {
+                    $publication->validateLocale($locale);
+                }
+
                 foreach ($locales as $locale) {
                     $publication->createLocale($locale);
                 }

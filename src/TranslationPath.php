@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace LaravelLang\Publisher;
 
 use LaravelLang\Exceptions\InvalidTranslationPathException;
+use LaravelLang\Exceptions\SourcePathException;
 use LaravelLang\Filesystem\Filesystem;
+use LaravelLang\Filesystem\ProjectPath;
 
 use function explode;
 use function in_array;
@@ -51,17 +53,30 @@ class TranslationPath
             }
         }
 
+        static::validateProject($path, $root);
+
         return $path;
     }
 
     public static function validateRoot(string $root): void
     {
+        static::validateProject($root);
+
         if (static::isLink($root)) {
             throw InvalidTranslationPathException::linked($root);
         }
 
         if (@lstat($root) !== false && ! is_dir($root)) {
             throw InvalidTranslationPathException::invalid($root);
+        }
+    }
+
+    public static function validateProject(string $path, ?string $within = null): void
+    {
+        try {
+            (new ProjectPath)->resolve($path, $within);
+        } catch (SourcePathException) {
+            throw InvalidTranslationPathException::invalid($path);
         }
     }
 

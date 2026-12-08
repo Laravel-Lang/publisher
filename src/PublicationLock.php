@@ -6,12 +6,13 @@ namespace LaravelLang\Publisher;
 
 use Closure;
 use LaravelLang\Exceptions\DirectoryOperationException;
+use LaravelLang\Exceptions\InvalidTranslationPathException;
 use LaravelLang\Filesystem\DirectoryLock;
 use LaravelLang\Filesystem\DirectoryRemoval;
+use LaravelLang\Filesystem\Filesystem;
 
+use function dirname;
 use function is_dir;
-use function lang_path;
-use function mkdir;
 use function storage_path;
 
 /** @internal */
@@ -20,16 +21,27 @@ final class PublicationLock
     /** @var array<string, DirectoryLock> */
     protected array $locks = [];
 
-    public function __construct(protected readonly DirectoryRemoval $removal) {}
+    public function __construct(
+        protected readonly DirectoryRemoval $removal,
+        protected readonly Filesystem $filesystem,
+    ) {}
 
     /** @param Closure(): int $command */
     public function run(Closure $command): int
     {
-        $root = lang_path();
-        TranslationPath::validateRoot($root);
+        $root = $this->filesystem->langPath();
 
-        if (! is_dir($root) && ! @mkdir($root, 0o755, true) && ! is_dir($root)) {
-            throw DirectoryOperationException::forCreation($root);
+        try {
+            TranslationPath::validateRoot($root);
+        } catch (InvalidTranslationPathException $exception) {
+            $parent = dirname($root);
+            TranslationPath::validateProject($parent);
+
+            if (DirectoryRemoval::exists($parent) && ! is_dir($parent)) {
+                throw DirectoryOperationException::forCreation($root);
+            }
+
+            throw $exception;
         }
 
         return $this->lock()->run($command);
