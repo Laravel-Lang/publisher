@@ -11,6 +11,7 @@ use LaravelLang\Exceptions\DirectoryOperationException;
 use LaravelLang\Exceptions\FileWriteException;
 use LaravelLang\Exceptions\InvalidTranslationKeyException;
 use LaravelLang\Exceptions\InvalidTranslationSkipPatternException;
+use LaravelLang\Exceptions\SourcePathException;
 use LaravelLang\Filesystem\Filesystem;
 use LaravelLang\Locales\Facades\Locales;
 use LaravelLang\Publisher\Collectors\PluginCollector;
@@ -18,6 +19,7 @@ use LaravelLang\Publisher\Collectors\SourceCollector;
 use LaravelLang\Publisher\Contracts\Decorator;
 use LaravelLang\Publisher\Loaders\TranslationLoader;
 use LaravelLang\Publisher\PublicationLock;
+use LaravelLang\Publisher\TranslationPath;
 use LaravelLang\Publisher\TranslationPublication;
 use Stringable;
 use Throwable;
@@ -28,7 +30,6 @@ use function basename;
 use function config;
 use function is_array;
 use function ksort;
-use function lang_path;
 use function Laravel\Prompts\task;
 use function str_replace;
 
@@ -69,7 +70,7 @@ final class UpdateCommand extends Command
 
                 return self::SUCCESS;
             });
-        } catch (DirectoryOperationException|FileWriteException $exception) {
+        } catch (DirectoryOperationException|FileWriteException|SourcePathException $exception) {
             $this->components->error($exception->getMessage());
 
             return self::FAILURE;
@@ -85,19 +86,39 @@ final class UpdateCommand extends Command
         array $source,
     ): void {
         $libraryPath = $filesystem->libraryPath();
+        $locales     = Locales::installed(false);
 
-        foreach (Locales::installed(false) as $locale) {
-            $library = $libraryPath === null ? [] : $loader->get($libraryPath, $locale);
+        $targets = [];
+        foreach ($locales as $locale) {
+            $dictionaries = $libraryPath === null ? [] : [$libraryPath => true];
 
             foreach ($source as $filename => $translatable) {
                 $target = str_replace('{locale}', $locale, $filename);
 
-                if ($this->needSkip(lang_path($target))) {
+                if ($this->needSkip($filesystem->langPath($target))) {
                     continue;
                 }
 
+                TranslationPath::within($filesystem->langPath(), $target);
+                $targets[$locale][$filename] = $target;
+
                 foreach ($translatable as $data) {
-                    $package = $loader->get($data['directory'], $locale);
+                    $dictionaries[$data['directory']] = true;
+                }
+            }
+
+            foreach ($dictionaries as $directory => $_) {
+                $loader->validate($directory, $locale);
+            }
+        }
+
+        foreach ($locales as $locale) {
+            $library  = $libraryPath === null ? [] : $loader->get($libraryPath, $locale);
+            $packages = [];
+
+            foreach ($targets[$locale] ?? [] as $filename => $target) {
+                foreach ($source[$filename] as $data) {
+                    $package = $packages[$data['directory']] ??= $loader->get($data['directory'], $locale);
 
                     $filled = $this->fill($decorator, $locale, $library, $package, $data['items']);
 

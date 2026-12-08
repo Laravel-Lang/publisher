@@ -7,17 +7,18 @@ namespace LaravelLang\Publisher\Collectors;
 use Illuminate\Support\Arr;
 use LaravelLang\Exceptions\InvalidTranslationPathException;
 use LaravelLang\Filesystem\Filesystem;
+use LaravelLang\Filesystem\ProjectPath;
 use LaravelLang\Publisher\Data\FileData;
 use LaravelLang\Publisher\TranslationPath;
 
 use function is_file;
-use function realpath;
 
 /** @phpstan-type TranslationSource array{directory: string, items: array<array-key, mixed>} */
 class SourceCollector
 {
     public function __construct(
         protected Filesystem $filesystem,
+        protected ProjectPath $paths = new ProjectPath,
     ) {}
 
     /**
@@ -49,7 +50,7 @@ class SourceCollector
     /** @return array<array-key, mixed> */
     protected function load(string $directory, string $filename): array
     {
-        $package = realpath($directory) ?: $directory;
+        $package = $this->paths->resolve($directory);
         $path    = TranslationPath::within($package . '/source', $filename);
 
         if (! is_file($path)) {

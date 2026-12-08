@@ -8,17 +8,17 @@ use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LaravelLang\Exceptions\InvalidTranslationPluginException;
+use LaravelLang\Exceptions\SourcePathException;
 use LaravelLang\Filesystem\Composer;
+use LaravelLang\Filesystem\DirectoryRemoval;
 use LaravelLang\Filesystem\Filesystem;
+use LaravelLang\Filesystem\ProjectPath;
 use LaravelLang\Publisher\Data\FileData;
 use LaravelLang\Publisher\TranslationPath;
 
 use function basename;
 use function dirname;
-use function file_exists;
 use function is_file;
-use function is_link;
-use function realpath;
 use function sort;
 use function str_replace;
 
@@ -30,6 +30,7 @@ class PluginCollector
         protected array $skip,
         protected Filesystem $filesystem,
         protected Composer $composer,
+        protected ProjectPath $paths = new ProjectPath,
     ) {}
 
     /** @return array<string, FileData[]> */
@@ -38,8 +39,8 @@ class PluginCollector
         $plugins = [];
 
         foreach ($this->settings() as $setting) {
-            $directory = dirname($setting);
-            $path      = TranslationPath::within(realpath($directory) ?: $directory, basename($setting));
+            $directory = $this->paths->resolve(dirname($setting));
+            $path      = TranslationPath::within($directory, basename($setting));
 
             if (! is_file($path)) {
                 continue;
@@ -149,9 +150,15 @@ class PluginCollector
         $settings = [];
 
         foreach ($this->composer->installedPaths() as $directory) {
+            try {
+                $directory = $this->paths->resolve($directory);
+            } catch (SourcePathException) {
+                continue;
+            }
+
             $path = $directory . '/laravel_lang.json';
 
-            if (file_exists($path) || is_link($path)) {
+            if (DirectoryRemoval::exists($path)) {
                 $settings[] = $path;
             }
         }
