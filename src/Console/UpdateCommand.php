@@ -32,6 +32,9 @@ use function is_array;
 use function ksort;
 use function Laravel\Prompts\task;
 use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 /** @phpstan-import-type TranslationSource from SourceCollector */
 final class UpdateCommand extends Command
@@ -137,20 +140,31 @@ final class UpdateCommand extends Command
             return;
         }
 
-        $filled = array_replace_recursive(
-            $this->withoutDefaultValidationMessage($filesystem->fromPhp($path)),
-            $this->withoutDefaultValidationMessage($filled),
+        $dottedAttributes = config()->boolean('localization_main.dotted_validation_attributes', false);
+        $filled           = array_replace_recursive(
+            $this->normalizeValidation($filesystem->fromPhp($path), $dottedAttributes),
+            $this->normalizeValidation($filled, $dottedAttributes),
         );
-        $trailingKeys = $filename === '{locale}/validation.php' ? ['custom', 'attributes'] : [];
+        $trailingKeys    = $filename === '{locale}/validation.php' ? ['custom', 'attributes'] : [];
+        $literalSections = [];
 
-        $filesystem->storePhpArrayWithTrailingKeys($path, $filled, $trailingKeys);
+        if ($dottedAttributes && is_array($filled['attributes'] ?? null)) {
+            $attributes = $filled['attributes'];
+            ksort($attributes, SORT_STRING);
+
+            $literalSections['attributes'] = $attributes;
+            // Reserve the section's position before rendering its keys literally.
+            $filled['attributes'] = [];
+        }
+
+        $filesystem->storePhpArrayWithTrailingKeys($path, $filled, $trailingKeys, literalSections: $literalSections);
     }
 
     /**
      * @param  array<array-key, mixed>  $items
      * @return array<array-key, mixed>
      */
-    protected function withoutDefaultValidationMessage(array $items): array
+    protected function normalizeValidation(array $items, bool $dottedAttributes): array
     {
         $items = Arr::dot($items);
         $key   = 'custom.attribute-name.rule-name';
@@ -160,6 +174,22 @@ final class UpdateCommand extends Command
         }
 
         ksort($items);
+
+        if ($dottedAttributes) {
+            $prefix     = 'attributes.';
+            $attributes = [];
+
+            foreach ($items as $name => $value) {
+                if (is_string($name) && str_starts_with($name, $prefix)) {
+                    $attributes[substr($name, strlen($prefix))] = $value;
+                    unset($items[$name]);
+                }
+            }
+
+            if ($attributes !== []) {
+                $items['attributes'] = $attributes;
+            }
+        }
 
         return Arr::undot($items);
     }
