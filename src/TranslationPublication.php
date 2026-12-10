@@ -212,8 +212,8 @@ class TranslationPublication
             }
 
             $this->validateBackup($relative, $temporary);
-            if (@filesize($temporary) !== $size
-                || (PHP_OS_FAMILY !== 'Windows' && ($mode === false || ! @chmod($temporary, $mode & 0o777)))) {
+            if ((PHP_OS_FAMILY !== 'Windows' && ($mode === false || ! @chmod($temporary, $mode & 0o777)))
+                || @filesize($temporary) !== $size) {
                 throw FileWriteException::forPath($path);
             }
 
